@@ -48,6 +48,8 @@ CUsb2canObj::CUsb2canObj()
     // No filter mask
     m_filter = 0;
     m_mask = 0;
+    m_hfilter = 0;
+    m_hmask = 0;
 
     m_bRun = false;
     m_bOpen = false;
@@ -258,6 +260,11 @@ bool CUsb2canObj::open( const char *szFileName, unsigned long flags )
     }
 
 end:
+
+    // The mask and filter of the configuration string are the start values
+    // of the CANAL filter (CanalSetFilter / CanalSetMask change them)
+    m_mask = m_hmask;
+    m_filter = m_hfilter;
 
     //  nSpeed 
     // =====================
@@ -541,7 +548,7 @@ bool CUsb2canObj::doFilter( canalMsg *pcanalMsg )
     // Set bit 32 if extended message
     if ( pcanalMsg->flags & CANAL_IDFLAG_EXTENDED ) {
         msgid &= 0x1fffffff;
-        msgid |= 80000000;
+        msgid |= 0x80000000;
     }
     else {
         // Standard message
@@ -550,7 +557,7 @@ bool CUsb2canObj::doFilter( canalMsg *pcanalMsg )
 
     // Set bit 31 if RTR
     if ( pcanalMsg->flags & CANAL_IDFLAG_RTR ) {
-        msgid |= 40000000;
+        msgid |= 0x40000000;
     }
 
     return !( ( m_filter ^ msgid ) & m_mask );
@@ -1374,14 +1381,13 @@ void workThreadReceiveData( void *pObject )
 
                         EndFrame = RxDataBuf[ index + 20 ];
 
-                        if ( ( !( pMsg->flags & CANAL_IDFLAG_STATUS ) ) && ( pobj->m_receiveList.nCount < USB2CAN_MAX_FIFO ) ) {
-                            LOCK_MUTEX( pobj->m_receiveMutex );
-                            dll_addNode( &pobj->m_receiveList, pNode );
-                            SetEvent( pobj->m_receiveDataEvent ); // Signal frame in queue
-                            UNLOCK_MUTEX( pobj->m_receiveMutex );
+                        // Status frames only with flag bit 3, other frames
+                        // when they pass the filter
+                        bool bWanted = ( pMsg->flags & CANAL_IDFLAG_STATUS ) ?
+                                           ( 0 != ( pobj->m_initFlag & 8 ) ) :
+                                           pobj->doFilter( pMsg );
 
-                        }
-                        else if ( ( pobj->m_initFlag & 8 ) && ( pobj->m_receiveList.nCount < USB2CAN_MAX_FIFO ) ) {
+                        if ( bWanted && ( pobj->m_receiveList.nCount < USB2CAN_MAX_FIFO ) ) {
                             LOCK_MUTEX( pobj->m_receiveMutex );
                             dll_addNode( &pobj->m_receiveList, pNode );
                             SetEvent( pobj->m_receiveDataEvent ); // Signal frame in queue
