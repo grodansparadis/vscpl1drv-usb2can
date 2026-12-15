@@ -30,3 +30,6 @@
 *.exe
 *.out
 *.app
+
+# PDF manual made locally (docs tools/make-pdf.mjs)
+/docs/vscpl1drv-usb2can.pdf
