@@ -1,4 +1,4 @@
-# Windows build of the driver (usb2candrv.dll), 64-bit and 32-bit, with
+# Windows build of the driver (vscpl1_usb2candrv.dll), 64-bit and 32-bit, with
 # MSBuild. The project was made for an older Visual Studio, so the build
 # names the current toolset and Windows SDK, and leaves out the post-build
 # step that copies the DLL to a local VSCP installation ($(VSCP_INSTALL)).
@@ -54,9 +54,9 @@ jobs:
           ref="${GITHUB_REF_NAME//\//-}"
           out="vscpl1drv-usb2can-$ref-${{ matrix.name }}"
           mkdir -p "dist/$out"
-          dll="$(find usb2can -name usb2candrv.dll -path '*Release*' | head -1)"
+          dll="$(find usb2can -name vscpl1_usb2candrv.dll -path '*Release*' | head -1)"
           if [ -z "$dll" ]; then
-            echo "::error::usb2candrv.dll was not built"
+            echo "::error::vscpl1_usb2candrv.dll was not built"
             find usb2can -name '*.dll' -o -name '*.lib' | head -20
             exit 1
           fi

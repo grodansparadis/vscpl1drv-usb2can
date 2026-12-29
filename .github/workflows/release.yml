@@ -130,7 +130,7 @@ jobs:
               case "$f" in dist/SHA256SUMS*) ;; *) echo "- \`${f#dist/}\`" ;; esac
             done
             echo
-            echo "Each zip holds the driver (usb2candrv.dll) for Windows, its import library, README.md and LICENSE."
+            echo "Each zip holds the driver (vscpl1_usb2candrv.dll) for Windows, its import library, README.md and LICENSE."
             echo "The \`SHA256SUMS*\` files have the checksums (\`sha256sum -c <file>\`)."
             echo "The manual: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ (attached as a PDF)."
           } >> notes.md
