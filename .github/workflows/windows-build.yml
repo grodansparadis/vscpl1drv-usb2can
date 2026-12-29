@@ -1,0 +1,73 @@
+# Windows build of the driver (usb2candrv.dll), 64-bit and 32-bit, with
+# MSBuild. The project was made for an older Visual Studio, so the build
+# names the current toolset and Windows SDK, and leaves out the post-build
+# step that copies the DLL to a local VSCP installation ($(VSCP_INSTALL)).
+#
+# Each platform's files are kept as the artifact
+# "vscpl1drv-usb2can-windows-<platform>": a zip with the DLL, its import
+# library, README.md and LICENSE, and a SHA256SUMS file.
+
+name: Windows build
+
+on:
+  push:
+    branches: ['**'] # Tags are built by release.yml
+  pull_request:
+  workflow_dispatch:
+  workflow_call: # From release.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows ${{ matrix.platform }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x64
+            name: win64
+          - platform: Win32
+            name: win32
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        shell: pwsh
+        run: |
+          msbuild usb2can\usb2can.vcxproj /m /nologo `
+            /p:Configuration=Release `
+            /p:Platform=${{ matrix.platform }} `
+            /p:PlatformToolset=v143 `
+            /p:WindowsTargetPlatformVersion=10.0 `
+            /p:PostBuildEventUseInBuild=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="${GITHUB_REF_NAME//\//-}"
+          out="vscpl1drv-usb2can-$ref-${{ matrix.name }}"
+          mkdir -p "dist/$out"
+          dll="$(find usb2can -name usb2candrv.dll -path '*Release*' | head -1)"
+          if [ -z "$dll" ]; then
+            echo "::error::usb2candrv.dll was not built"
+            find usb2can -name '*.dll' -o -name '*.lib' | head -20
+            exit 1
+          fi
+          cp "$dll" "${dll%.dll}.lib" README.md LICENSE "dist/$out/"
+          (cd dist && 7z a -tzip "$out.zip" "$out" > /dev/null && rm -r "$out")
+          (cd dist && sha256sum ./*.zip | sed 's|  \./|  |' > "SHA256SUMS-$out")
+          ls -l dist
+          cat dist/SHA256SUMS-*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vscpl1drv-usb2can-windows-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error

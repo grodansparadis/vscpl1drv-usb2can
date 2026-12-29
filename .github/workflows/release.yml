@@ -1,0 +1,165 @@
+# A release, made when a version tag is pushed. The driver is built for
+# Windows (64-bit and 32-bit) by windows-build.yml, called here.
+#
+#   1. check: the tag is a release version, v<major>.<minor>.<patch> (an
+#      optional suffix like "-alpha" makes a pre-release), and
+#      README_CHANGES.md has a section "## <tag> - <date>" for it
+#   2. the Windows build: a zip per platform (the DLL, its import library,
+#      README.md and LICENSE), with its checksums checked
+#   3. release: the GitHub release, with that section of README_CHANGES.md as
+#      its notes and the zips and checksum files attached
+#   4. the PDF manual: docs-pdf.yml is started for the tag. A release made
+#      with the built-in GITHUB_TOKEN does not start it by itself.
+#
+# To release: rename the "Unreleased" section of README_CHANGES.md to
+# "## v<version> - <date>", commit, and push the commit and then the tag on it:
+#
+#   git tag -a v<version> -m v<version> && git push origin master v<version>
+#
+# Run by hand (Actions -> Release -> Run workflow) it is a dry run: it builds
+# the branch, makes the notes from the newest section of README_CHANGES.md (a
+# version, or Unreleased), keeps the files and notes as the artifact
+# "release-dry-run", and publishes nothing.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag and changes
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            # The newest section of README_CHANGES.md: a version, or Unreleased
+            tag="$(sed -n 's/^## \([^ ]*\).*/\1/p' README_CHANGES.md | head -1)"
+            echo "::notice::Dry run for the section \"$tag\" of README_CHANGES.md"
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::The tag $tag is not a release version (v<major>.<minor>.<patch>, with an optional -suffix)"
+            exit 1
+          fi
+          if ! grep -qE "^## ${tag//./\\.}( |$)" README_CHANGES.md; then
+            msg="README_CHANGES.md has no section \"## $tag - <date>\""
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error file=README_CHANGES.md::$msg"
+              exit 1
+            fi
+            echo "::warning file=README_CHANGES.md::$msg (the dry run goes on)"
+          fi
+          {
+            echo "tag=$tag"
+            if [ "$tag" != "${tag%%-*}" ]; then echo "prerelease=true"; else echo "prerelease=false"; fi
+          } >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: check
+    uses: ./.github/workflows/windows-build.yml
+
+  release:
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create the release and upload the files
+      actions: write # Start the PDF manual workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.check.outputs.tag }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Collect the files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vscpl1drv-usb2can-windows-*
+          path: artifacts
+
+      - name: Check the files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for a in artifacts/*/; do
+            (cd "$a" && sha256sum -c SHA256SUMS-*)
+          done
+          cp artifacts/*/* dist/
+          ls -l dist
+          n="$(ls dist/*.zip | wc -l)"
+          if [ "$n" != 2 ]; then
+            echo "::error::Expected two zips (win64 and win32), found $n"
+            exit 1
+          fi
+
+      - name: Release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The section of README_CHANGES.md for the tag, without its heading
+          awk -v tag="$TAG" '
+            /^## / { if (found) exit; split($0, h, " "); if (h[2] == tag) { found = 1; next } }
+            found { print }
+          ' README_CHANGES.md | sed -e '/./,$!d' > notes.md
+          [ -s notes.md ] || echo "No changes are listed for $TAG in README_CHANGES.md." > notes.md
+          {
+            echo
+            echo "## Files"
+            echo
+            for f in dist/*; do
+              case "$f" in dist/SHA256SUMS*) ;; *) echo "- \`${f#dist/}\`" ;; esac
+            done
+            echo
+            echo "Each zip holds the driver (usb2candrv.dll) for Windows, its import library, README.md and LICENSE."
+            echo "The \`SHA256SUMS*\` files have the checksums (\`sha256sum -c <file>\`)."
+            echo "The manual: https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ (attached as a PDF)."
+          } >> notes.md
+          cat notes.md
+
+      - name: Keep the dry run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dry-run
+          path: |
+            dist/
+            notes.md
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=()
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::The release $TAG is there already: its files are replaced"
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md "${flags[@]}" dist/*
+          fi
+
+      - name: Start the PDF manual
+        if: github.ref_type == 'tag'
+        run: gh workflow run docs-pdf.yml --ref "${{ github.event.repository.default_branch }}" -f tag="$TAG"
