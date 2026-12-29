@@ -5,7 +5,7 @@ Add each change under **Unreleased** when it is made. When a release is
 tagged, rename **Unreleased** to the version and date, and start a new
 **Unreleased** section above it.
 
-## Unreleased
+## v0.0.2 - 2026-12-29
 
 - Build: the 64-bit driver is named vscpl1_usb2candrv.dll too, as in the module definition file and the manual (it was vscpl1_usb2can.dll)
 - CI: a Windows build (windows-build.yml) of the driver, 64-bit and 32-bit, with MSBuild, and a release workflow (release.yml): pushing a version tag builds it, publishes the GitHub release with this file's section as its notes and a zip per platform attached, and starts the PDF manual
