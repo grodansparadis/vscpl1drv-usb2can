@@ -20,4 +20,4 @@ VSCP Works and other [CANAL](https://grodansparadis.github.io/vscp-doc-canal) ho
 | `usb2can/usb2can.sln` | The Visual Studio solution. |
 
 
-Copyright (C) 2000-2026 Ake Hedman, Grodans Paradis AB. MIT license.
+Copyright (C) 2000-2027 Ake Hedman, Grodans Paradis AB. MIT license.
